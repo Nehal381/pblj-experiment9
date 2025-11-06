@@ -1,0 +1,220 @@
+// File: MainApp.java
+package com.example.experiment9;
+
+import org.springframework.context.annotation.*;
+import org.springframework.orm.hibernate5.*;
+import org.springframework.transaction.annotation.*;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import javax.sql.DataSource;
+import jakarta.persistence.*;
+import org.hibernate.*;
+import java.util.*;
+
+// -----------------------------
+// Entity: Student
+// -----------------------------
+@Entity
+@Table(name = "students")
+class Student {
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private int id;
+    private String name;
+    private String course;
+
+    public Student() {}
+    public Student(String name, String course) {
+        this.name = name;
+        this.course = course;
+    }
+
+    // Getters and Setters
+    public int getId() { return id; }
+    public void setId(int id) { this.id = id; }
+    public String getName() { return name; }
+    public void setName(String name) { this.name = name; }
+    public String getCourse() { return course; }
+    public void setCourse(String course) { this.course = course; }
+
+    @Override
+    public String toString() {
+        return "Student [id=" + id + ", name=" + name + ", course=" + course + "]";
+    }
+}
+
+// -----------------------------
+// Interface: MessageService (for DI)
+// -----------------------------
+interface MessageService {
+    void sendMessage(String message);
+}
+
+// -----------------------------
+// Implementation: EmailService
+// -----------------------------
+class EmailService implements MessageService {
+    @Override
+    public void sendMessage(String message) {
+        System.out.println("📧 Email sent with message: " + message);
+    }
+}
+
+// -----------------------------
+// DAO Layer for Hibernate CRUD
+// -----------------------------
+class StudentDAO {
+    private final SessionFactory factory;
+
+    public StudentDAO(SessionFactory factory) {
+        this.factory = factory;
+    }
+
+    public void save(Student s) {
+        Session session = factory.getCurrentSession();
+        session.save(s);
+    }
+
+    public Student get(int id) {
+        Session session = factory.getCurrentSession();
+        return session.get(Student.class, id);
+    }
+
+    public void update(Student s) {
+        Session session = factory.getCurrentSession();
+        session.update(s);
+    }
+
+    public void delete(Student s) {
+        Session session = factory.getCurrentSession();
+        session.delete(s);
+    }
+}
+
+// -----------------------------
+// Service Layer with Transactions
+// -----------------------------
+@Service
+@Transactional
+class StudentService {
+    private final StudentDAO dao;
+
+    public StudentService(SessionFactory factory) {
+        this.dao = new StudentDAO(factory);
+    }
+
+    public void registerStudents() {
+        // Create students
+        Student s1 = new Student("Saksham Singh", "B.E CSE");
+        Student s2 = new Student("Amit Sharma", "ECE");
+
+        dao.save(s1);
+        dao.save(s2);
+
+        System.out.println("✅ Students saved successfully!");
+        System.out.println(dao.get(s1.getId()));
+
+        // Update example
+        s1.setCourse("B.Tech CSE");
+        dao.update(s1);
+        System.out.println("📝 Updated: " + s1);
+
+        // Delete example
+        dao.delete(s2);
+        System.out.println("🗑️ Deleted Student: " + s2.getName());
+    }
+}
+
+// -----------------------------
+// Configuration Class
+// -----------------------------
+@Configuration
+@EnableTransactionManagement
+@ComponentScan(basePackages = "com.example.experiment9")
+class AppConfig {
+
+    // DataSource configuration
+    @Bean
+    public DataSource dataSource() {
+        DriverManagerDataSource ds = new DriverManagerDataSource();
+        ds.setDriverClassName("com.mysql.cj.jdbc.Driver");
+        ds.setUrl("jdbc:mysql://localhost:3306/studentdb");
+        ds.setUsername("root");
+        ds.setPassword("yourpassword");
+        return ds;
+    }
+
+    // Hibernate SessionFactory
+    @Bean
+    public LocalSessionFactoryBean sessionFactory() {
+        LocalSessionFactoryBean factory = new LocalSessionFactoryBean();
+        factory.setDataSource(dataSource());
+        factory.setPackagesToScan("com.example.experiment9");
+
+        Properties props = new Properties();
+        props.put("hibernate.dialect", "org.hibernate.dialect.MySQL8Dialect");
+        props.put("hibernate.hbm2ddl.auto", "update");
+        props.put("hibernate.show_sql", "true");
+        factory.setHibernateProperties(props);
+
+        return factory;
+    }
+
+    // Transaction Manager
+    @Bean
+    public HibernateTransactionManager transactionManager(SessionFactory sessionFactory) {
+        return new HibernateTransactionManager(sessionFactory);
+    }
+
+    // Beans for DI Example
+    @Bean
+    public MessageService messageService() {
+        return new EmailService();
+    }
+
+    @Bean
+    public NotificationApp notificationApp() {
+        return new NotificationApp(messageService());
+    }
+}
+
+// -----------------------------
+// Simple DI Demonstration Class
+// -----------------------------
+class NotificationApp {
+    private final MessageService messageService;
+
+    public NotificationApp(MessageService messageService) {
+        this.messageService = messageService;
+    }
+
+    public void notifyUser(String msg) {
+        messageService.sendMessage(msg);
+    }
+}
+
+// -----------------------------
+// Main Class
+// -----------------------------
+public class MainApp {
+    public static void main(String[] args) {
+        AnnotationConfigApplicationContext context =
+                new AnnotationConfigApplicationContext(AppConfig.class);
+
+        System.out.println("=== 🌱 Spring & Hibernate Application Started ===");
+
+        // Part A: Dependency Injection
+        NotificationApp app = context.getBean(NotificationApp.class);
+        app.notifyUser("Welcome to Spring Java Config!");
+
+        // Part B + C: Hibernate CRUD + Transaction Management
+        StudentService studentService = context.getBean(StudentService.class);
+        try {
+            studentService.registerStudents();
+        } catch (Exception e) {
+            System.out.println("⚠️ Transaction Rolled Back: " + e.getMessage());
+        }
+
+        System.out.println("=== ✅ Experiment Completed Successfully ===");
+        context.close();
+    }
+}
